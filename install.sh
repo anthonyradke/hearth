@@ -4,6 +4,7 @@
 #   role = "agent": hearth-agent.service only, which the server polls over the tailnet ([[host]] in its config)
 #   sudo ./install.sh            install/update, then self-test
 #   sudo ./install.sh new-token  replace the API token (server: the app needs the new one; agent: the server does)
+#   sudo ./install.sh new-readonly-token  replace the server's read-only token (GET-only, for local collectors)
 set -euo pipefail
 cd "$(dirname "$0")"
 REPO=$(pwd)
@@ -31,9 +32,11 @@ EOF
 }
 
 new_token() {
-    (umask 027 && python3 -c 'import secrets; print(secrets.token_urlsafe(32))' > /etc/hearth/token)
-    chown root:hearth /etc/hearth/token
-    chmod 640 /etc/hearth/token
+    local f=${1:-/etc/hearth/token}
+    (umask 027 && python3 -c 'import secrets; print(secrets.token_urlsafe(32))' > "$f.new")
+    chown root:hearth "$f.new"
+    chmod 640 "$f.new"
+    mv -f "$f.new" "$f"
 }
 
 # ---------- user ----------
@@ -76,6 +79,20 @@ if [ "${1:-}" = new-token ] || [ ! -s /etc/hearth/token ]; then
     new_token
     echo "Generated a new API token. Show it with: sudo cat /etc/hearth/token"
     [ "${1:-}" = new-token ] && { systemctl restart $UNIT 2>/dev/null || true; exit 0; }
+fi
+# The server's read-only token (auth.py READONLY_ROUTES): opens a few GET routes, never an action. Agents don't have one.
+RO_TOKEN=/etc/hearth/token-readonly
+if [ "$ROLE" = server ]; then
+    if [ "${1:-}" = new-readonly-token ] || [ ! -s $RO_TOKEN ]; then
+        new_token $RO_TOKEN
+        echo "Generated a new read-only token in $RO_TOKEN (give it to the collector that reads Hearth)."
+        [ "${1:-}" = new-readonly-token ] && { systemctl restart $UNIT 2>/dev/null || true; exit 0; }
+    fi
+    chown root:hearth $RO_TOKEN
+    chmod 640 $RO_TOKEN
+elif [ "${1:-}" = new-readonly-token ]; then
+    echo "only a server has a read-only token" >&2
+    exit 1
 fi
 
 # ---------- code ----------
@@ -301,6 +318,30 @@ check test "$(code -H "Authorization: Bearer $TOKEN" http://127.0.0.1:$PORT/api/
 desc="serves the overview to the owner"
 check test "$(code -H "Authorization: Bearer $TOKEN" -H "Tailscale-User-Login: $OWNER" \
     http://127.0.0.1:$PORT/api/overview)" = 200
+# The read-only token goes to curl in a root-only header file, so it never shows in a process list.
+RO_HDR=$(mktemp)
+trap 'rm -f "$RO_HDR"' EXIT
+printf 'Authorization: Bearer %s\nTailscale-User-Login: %s\n' "$(cat $RO_TOKEN)" "$OWNER" > "$RO_HDR"  # builtin printf
+ro_code() { curl -s -m 15 -o /dev/null -w '%{http_code}' -H @"$RO_HDR" -H 'Content-Type: application/json' "$@"; }
+ro_reads() {
+    for p in hosts services backups issues; do [ "$(ro_code http://127.0.0.1:$PORT/api/$p)" = 200 ] || return 1; done
+}
+ro_refused() {
+    # Refusals only: none of these reaches a handler, so nothing is restarted, sent or edited.
+    local r
+    for r in 'POST /api/services/hearth/restart' 'POST /api/games/x/rcon' 'POST /api/games/x/lists/admin' \
+        'DELETE /api/games/x/lists/admin/1' 'POST /api/alerts/test' 'GET /api/alerts' 'GET /api/network' \
+        'GET /api/overview' 'GET /api/services/hearth' 'GET /api/games' 'GET /api/audit' 'GET /api/events'; do
+        [ "$(ro_code -X "${r%% *}" -d '{}' "http://127.0.0.1:$PORT${r#* }")" = 403 ] || return 1
+    done
+}
+desc="read-only token is root:hearth 640 and differs from the full token"
+check sh -c "test \"\$(stat -c %U:%G:%a $RO_TOKEN)\" = root:hearth:640 && ! cmp -s $RO_TOKEN /etc/hearth/token"
+desc="read-only token reads hosts, services, backups and issues";  check ro_reads
+desc="read-only token refused on actions, RCON, list edits, the test alert and secret-bearing reads"
+check ro_refused
+desc="read-only token refused without the owner login"
+check test "$(curl -s -m 15 -o /dev/null -w '%{http_code}' -H @<(head -n1 "$RO_HDR") http://127.0.0.1:$PORT/api/hosts)" = 403
 # x1 doesn't take Tailscale's DNS, so from here the name resolves to the public Funnel relays; pin it to our own
 # tailnet IP. No login header is sent: a 200 proves Serve added the owner's.
 desc="reachable through Tailscale Serve, which adds the owner login (https://$HOST:$SERVE_PORT)"

@@ -90,6 +90,7 @@ class Config:
     owner: str = ""
     db: str = "/var/lib/hearth/hearth.db"
     token_file: str = "/etc/hearth/token"
+    readonly_token_file: str = "/etc/hearth/token-readonly"  # GET-only token for local collectors (auth.py)
     disks: list[str] = field(default_factory=lambda: ["/"])
     smart: list[str] = field(default_factory=list)  # devices whose SMART data hearth-smart.timer records
     smart_dir: str = "/var/lib/hearth-smart"
@@ -118,7 +119,7 @@ class Config:
 
 def parse(raw: dict) -> Config:
     c = Config()
-    for k in ("role", "name", "owner", "db", "token_file", "disks", "smart", "smart_dir"):
+    for k in ("role", "name", "owner", "db", "token_file", "readonly_token_file", "disks", "smart", "smart_dir"):
         if k in raw:
             setattr(c, k, raw[k])
     if c.role not in ROLES:

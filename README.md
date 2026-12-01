@@ -64,7 +64,7 @@ then add a `[[host]]` entry with that machine's token to the server's config and
 
 Everything machine-specific (units, game servers, RCON passwords, the Pi-hole app password, thresholds) lives in
 `/etc/hearth/config.toml`; `server/config.example.toml` documents each setting. `install.sh` is safe to re-run after any
-change, and `sudo ./install.sh new-token` replaces the token.
+change; `sudo ./install.sh new-token` replaces the token and `new-readonly-token` the read-only one.
 
 ## How it works
 
@@ -96,7 +96,8 @@ flowchart LR
 
 The API is reachable only on the tailnet, through Tailscale Serve, and is never exposed to the internet. Every request
 needs a bearer token generated at install time, and the `Tailscale-User-Login` header that Serve adds has to match the
-configured owner, so a stolen token alone isn't enough.
+configured owner, so a stolen token alone isn't enough. A second, read-only token for local collectors opens only a short list of GET routes
+(`docs/architecture.md`).
 
 The backend runs as a dedicated `hearth` system user rather than an interactive account. It can read the journal and
 nothing in home directories except the Valheim list files. The only units it can control are the ones the config

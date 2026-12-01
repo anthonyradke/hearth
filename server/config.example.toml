@@ -15,6 +15,9 @@ owner = "you@github"
 
 db = "/var/lib/hearth/hearth.db"
 token_file = "/etc/hearth/token"
+# A second token that can only read hosts, services, backups and issues (auth.py, READONLY_ROUTES), for local
+# collectors. install.sh creates it; empty or missing turns it off.
+readonly_token_file = "/etc/hearth/token-readonly"
 
 # Mount points to watch.
 disks = ["/"]

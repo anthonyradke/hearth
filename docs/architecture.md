@@ -56,3 +56,18 @@ SMART needs root, so `install.sh` writes `hearth-smart.service` and an hourly ti
 under `smart`. It runs `server/deploy/hearth-smart` as root with only `CAP_SYS_RAWIO`/`CAP_SYS_ADMIN` and read access
 to those devices, saving `smartctl --json` output in `/var/lib/hearth-smart`. Hearth parses the files
 (`collectors/smart.py`). A disk that's spun down isn't woken; its last file stays.
+
+## The read-only token
+
+The server accepts a second bearer token, `readonly_token_file` in the config (`/etc/hearth/token-readonly` by
+default, root:hearth 640, created by `install.sh` and replaced with `sudo ./install.sh new-readonly-token`). It is for
+local collectors that only need status. It has the same `Tailscale-User-Login` owner check as the full token, both
+tokens are compared in constant time on every request, and a read-only token equal to the full one is ignored.
+
+It opens only the routes in `READONLY_ROUTES` (`server/hearth/auth.py`), matched by method and route template, not the
+raw URL: `GET /api/hosts`, `GET /api/hosts/{hid}`, `GET /api/services`, `GET /api/backups` and `GET /api/issues`. Each
+of these reads the sampler's cached state and has no side effects. Every other route answers 403 to it: all actions,
+RCON, list edits and the test alert, and the reads that carry secrets or personal data (journal lines, the ntfy topic
+in `/api/alerts`, player names and IDs, tailnet peers and the public IP in `/api/network`). A new route is refused to
+the read-only token until it is added to the list; `tests/test_auth.py` walks the whole route table to check that.
+Agents don't have a read-only token.
