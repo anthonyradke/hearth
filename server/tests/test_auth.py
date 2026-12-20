@@ -24,7 +24,7 @@ def app(tmp_path, monkeypatch):
     (tmp_path / "token").write_text("secret\n")
     (tmp_path / "token-readonly").write_text("read-only\n")
     calls = []
-    monkeypatch.setattr(actions, "systemctl", lambda verb, unit: (calls.append((verb, unit)) or (True, "")))
+    monkeypatch.setattr(actions, "systemctl", lambda verb, unit, **k: (calls.append((verb, unit)) or (True, "")))
     app = create_app(cfg, DB(":memory:"), start=False)
     app.state.sampler.refresh_services = lambda: None
     app.calls = calls
@@ -40,7 +40,7 @@ def client(app):
 def routes(app):
     """Every (method, template, concrete path) the app serves, path parameters filled with plausible values."""
     fill = {"hid": app.state.cfg.name, "unit": "valheim", "verb": "restart", "gid": "vh", "name": "admin",
-            "sid": "76561198000000001"}
+            "sid": "76561198000000001", "mid": "box", "action": "wake", "path": "devices"}
     out = []
 
     def walk(rs):
@@ -76,6 +76,8 @@ def test_readonly_token_refused_everywhere_else(app, client):
     for method, template, path in routes(app):
         if (method, template) in auth.READONLY_ROUTES or template == "/api/ping":
             continue
+        if template in ("/api/pair", "/{path:path}"):
+            continue  # open without a token on purpose: a one-time code (test_web.py), and the app's public files
         body = {"command": "list"} if template.endswith("/rcon") else {"id": "76561198000000001"}
         r = client.request(method, path, headers=RO, json=body if method != "GET" else None)
         assert r.status_code == 403, (method, path, r.status_code)

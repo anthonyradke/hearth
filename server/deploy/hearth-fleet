@@ -1,0 +1,304 @@
+#!/usr/bin/env python3
+"""Checks and updates the owner's machines for Hearth's Devices page. Runs as the owner (not as hearth), one
+systemd unit per job: hearth-fleet@<machine>.<action>.service. Hearth itself can only ask systemd to start the exact
+instances listed by --units (polkit, written by install.sh), so the web app can never run anything that isn't in
+/etc/hearth/fleet.toml.
+
+  hearth-fleet all.state          who is busy, what the watcher says (cheap; while the page is open)
+  hearth-fleet all.versions       installed and newest versions (hourly timer, and "Check now")
+  hearth-fleet h5.update-codex   run one tool's own updater, then read the version back
+  hearth-fleet pc.wake            run one of the machine's named actions
+  hearth-fleet --units            every instance Hearth may start, one per line
+
+Results go to $HEARTH_FLEET_DIR (/var/lib/hearth-fleet): status.json and jobs/<machine>.<action>.json."""
+from __future__ import annotations
+import base64, contextlib, fcntl, json, os, re, subprocess, sys, time, tomllib
+from concurrent.futures import ThreadPoolExecutor
+
+CONF = os.environ.get("HEARTH_FLEET_CONFIG", "/etc/hearth/fleet.toml")
+DIR = os.environ.get("HEARTH_FLEET_DIR", "/var/lib/hearth-fleet")
+NPM = os.environ.get("HEARTH_FLEET_NPM", "https://registry.npmjs.org")
+VERSION = re.compile(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?")
+ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\r")
+# Threads whose newest run hasn't finished, from T3's own database, opened read-only.
+BUSY = r'''
+import os, sqlite3
+p = os.path.expanduser("~/.t3/userdata/statev2.sqlite").replace("\\", "/")
+d = sqlite3.connect("file:" + p + "?mode=ro", uri=True, timeout=5)
+print("busy", d.execute("""SELECT count(*) FROM (SELECT r.status s, row_number() OVER (PARTITION BY r.thread_id
+ ORDER BY r.ordinal DESC, r.rowid DESC) n FROM orchestration_v2_projection_runs r
+ JOIN orchestration_v2_projection_threads t ON t.thread_id = r.thread_id WHERE t.deleted_at IS NULL)
+ WHERE n = 1 AND s IN ('queued','preparing','starting','running','waiting')""").fetchone()[0])
+'''
+
+
+def load() -> dict:
+    with open(CONF, "rb") as f:
+        cfg = tomllib.load(f)
+    for m in cfg.get("machine", []):
+        m.setdefault("name", m["id"])
+    return cfg
+
+
+def instances(cfg: dict) -> list[str]:
+    out = ["all.state", "all.versions"]
+    for m in cfg.get("machine", []):
+        out += [f"{m['id']}.{a}" for a in m.get("actions", {})]
+        for t in m.get("tool", []):
+            if t.get("update"):
+                out.append(f"{m['id']}.update-{t['id']}")
+                if t.get("guard"):
+                    out.append(f"{m['id']}.update-{t['id']}.force")
+    return out
+
+
+# ---------- files ----------
+@contextlib.contextmanager
+def lock(name: str):
+    os.makedirs(DIR, exist_ok=True)
+    with open(os.path.join(DIR, f".{name}.lock"), "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
+def write(path: str, data: dict) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w") as f:
+        json.dump(data, f)
+    os.replace(tmp, path)
+
+
+def read(path: str) -> dict:
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def update_status(fn) -> None:
+    path = os.path.join(DIR, "status.json")
+    with lock("status"):
+        s = read(path)
+        s.setdefault("machines", {})
+        fn(s)
+        write(path, s)
+
+
+# ---------- running things ----------
+def run(args: list[str], timeout: float, stdin: str | None = None) -> tuple[int, str]:
+    env = {**os.environ, "XDG_RUNTIME_DIR": f"/run/user/{os.getuid()}", "NO_COLOR": "1", "TERM": "dumb"}
+    try:
+        r = subprocess.run(args, capture_output=True, text=True, timeout=timeout, input=stdin or "", env=env,
+                           errors="replace")
+        return r.returncode, ANSI.sub("", (r.stdout + ("\n" + r.stderr if r.stderr.strip() else "")).strip())
+    except subprocess.TimeoutExpired:
+        return 124, f"no answer after {timeout:.0f} s"
+    except OSError as e:
+        return 127, str(e)
+
+
+SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6", "-o", "ServerAliveInterval=10",
+       "-o", "ServerAliveCountMax=6"]
+
+
+def on(m: dict, command: str, timeout: float, stdin: str | None = None) -> tuple[int, str]:
+    """Runs a command on the machine itself: locally when ssh is "", else over ssh."""
+    target = m.get("ssh")
+    if target is None:
+        return 127, "this machine can't be reached from here"
+    if m.get("shell") == "powershell":
+        script = "$ProgressPreference='SilentlyContinue'; " + command
+        enc = base64.b64encode(script.encode("utf-16-le")).decode()
+        command = f"powershell -NoProfile -EncodedCommand {enc}"
+    elif m.get("path"):
+        command = f'export PATH="{m["path"]}:$PATH"; {command}'
+    return run(["sh", "-c", command] if target == "" else [*SSH, target, command], timeout, stdin)
+
+
+def endpoint(m: dict) -> str | None:
+    """The version a T3 server reports about itself. Public on the tailnet, no sign-in."""
+    url = m.get("t3_url")
+    if not url:
+        return None
+    args = ["curl", "-s", "-m", "6"]
+    if m.get("ip") and url.startswith("https://"):
+        args += ["--resolve", f"{url[8:].split('/')[0].split(':')[0]}:{(url[8:].split('/')[0].split(':') + ['443'])[1]}:{m['ip']}"]
+    code, out = run([*args, url.rstrip("/") + "/.well-known/t3/environment"], 8)
+    try:
+        return json.loads(out).get("serverVersion")
+    except (ValueError, AttributeError):
+        return None
+
+
+def busy(m: dict) -> int | None:
+    if not m.get("busy"):
+        return None
+    code, out = on(m, m["busy"], 12, BUSY)
+    found = re.search(r"busy (\d+)", out)
+    return int(found[1]) if found else None
+
+
+def current(m: dict, t: dict) -> tuple[str | None, str]:
+    if t.get("t3_url"):
+        v = endpoint({**m, **t})
+        return v, "" if v else "not answering"
+    code, out = on(m, t["version"], 30)
+    found = VERSION.search(out)
+    return (found[0], "") if found else (None, out.splitlines()[-1][:200] if out else f"exit {code}")
+
+
+def key(v: str) -> tuple:
+    core, _, pre = v.partition("-")
+    parts = tuple(int(x) if x.isdigit() else 0 for x in core.split("."))
+    return parts, not pre, tuple((0, int(x)) if x.isdigit() else (1, x) for x in pre.split(".")) if pre else ()
+
+
+def newer(latest: str | None, have: str | None) -> bool:
+    return bool(latest and have and key(latest) > key(have))
+
+
+def latest(cfg: dict) -> dict[str, str]:
+    """Newest published version of every package: the same list T3 checks."""
+    names = {(t["npm"], t.get("channel", "latest")) for m in cfg["machine"] for t in m.get("tool", []) if t.get("npm")}
+
+    def one(n):
+        code, out = run(["curl", "-sf", "-m", "15", f"{NPM}/-/package/{n[0].replace('/', '%2f')}/dist-tags"], 18)
+        try:
+            return f"{n[0]}@{n[1]}", json.loads(out).get(n[1])
+        except ValueError:
+            return f"{n[0]}@{n[1]}", None
+
+    with ThreadPoolExecutor(8) as ex:
+        return {k: v for k, v in ex.map(one, sorted(names)) if v}
+
+
+# ---------- jobs ----------
+def check_state(cfg: dict) -> None:
+    def one(m):
+        out: dict = {}
+        if m.get("busy"):
+            out["busy"] = busy(m)
+        if m.get("state"):
+            code, text = run(["sh", "-c", m["state"]], 12)
+            with contextlib.suppress(ValueError):
+                out["state"] = json.loads(text[text.index("{"):text.rindex("}") + 1])
+        return m["id"], out
+
+    with ThreadPoolExecutor(8) as ex:
+        found = dict(ex.map(one, cfg["machine"]))
+    now = int(time.time())
+
+    def put(s):
+        for mid, out in found.items():
+            s["machines"].setdefault(mid, {}).update(busy=out.get("busy"), state=out.get("state"), state_ts=now)
+        s["state_ts"] = now
+    update_status(put)
+
+
+def put_version(s: dict, mid: str, tid: str, v: str | None, err: str) -> None:
+    tool = s["machines"].setdefault(mid, {}).setdefault("tools", {}).setdefault(tid, {})
+    tool["error"] = err or None
+    if v:  # an unreachable machine keeps the version it last reported, with that time
+        tool.update(current=v, checked=int(time.time()))
+
+
+def check_versions(cfg: dict) -> None:
+    jobs = [(m, t) for m in cfg["machine"] for t in m.get("tool", [])]
+    with ThreadPoolExecutor(12) as ex:
+        new = ex.submit(latest, cfg)
+        found = list(ex.map(lambda mt: (mt[0]["id"], mt[1]["id"], *current(*mt)), jobs))
+        tags = new.result()
+
+    def put(s):
+        for mid, tid, v, err in found:
+            put_version(s, mid, tid, v, err)
+        s.setdefault("latest", {}).update(tags)
+        s["versions_ts"] = int(time.time())
+        s["latest_ok"] = bool(tags)
+    update_status(put)
+
+
+def finish(path: str, job: dict, state: str, message: str, output: str = "") -> None:
+    job.update(state=state, message=message, finished=int(time.time()), output=output[-4000:])
+    write(path, job)
+    print(f"{job['id']}: {state}: {message}")
+    if output:
+        print(output[-4000:])
+
+
+def do(cfg: dict, name: str) -> None:
+    mid, _, action = name.partition(".")
+    force = action.endswith(".force")
+    action = action.removesuffix(".force")
+    m = next(x for x in cfg["machine"] if x["id"] == mid)
+    path = os.path.join(DIR, "jobs", f"{mid}.{action}.json")
+    job = {"id": f"{mid}.{action}", "machine": mid, "action": action, "started": int(time.time()), "state": "running",
+           "message": "", "finished": None}
+    write(path, job)
+    try:
+        with lock(f"machine-{mid}"):
+            if action.startswith("update-"):
+                t = next(x for x in m["tool"] if x["id"] == action[7:])
+                update_tool(cfg, m, t, path, job, force)
+            else:
+                a = m["actions"][action]
+                code, out = run(["sh", "-c", a["run"]], a.get("timeout", 120))
+                last = next((ln for ln in reversed(out.splitlines()) if ln.strip()), "")
+                finish(path, job, "ok" if code == 0 else "failed", last[:300] or ("Done" if code == 0 else f"exit {code}"), out)
+    except Exception as e:
+        finish(path, job, "failed", f"{type(e).__name__}: {e}"[:300])
+    check_state(cfg)
+
+
+def update_tool(cfg: dict, m: dict, t: dict, path: str, job: dict, force: bool) -> None:
+    if t.get("guard"):
+        n = busy(m)
+        if n is None and not force:
+            return finish(path, job, "busy", f"Couldn't tell whether threads are running on {m['name']}, so nothing was changed.")
+        if n and not force:
+            return finish(path, job, "busy", f"{n} {'thread is' if n == 1 else 'threads are'} running on {m['name']}. Nothing was changed.")
+    before, _ = current(m, t)
+    tags = latest(cfg)
+    want = tags.get(f"{t['npm']}@{t.get('channel', 'latest')}") if t.get("npm") else None
+    code, out = on(m, t["update"], t.get("timeout", 600))
+    # Read the version back: an updater that says "done" isn't proof. A restarting server needs a moment.
+    after, err, end = None, "", time.time() + (t.get("settle", 120) if code == 0 else 15)
+    while True:
+        after, err = current(m, t)
+        if (after and not newer(want, after)) or time.time() > end:
+            break
+        time.sleep(3)
+
+    def put(s):
+        put_version(s, m["id"], t["id"], after, err)
+        s.setdefault("latest", {}).update(tags)
+    update_status(put)
+    if not after:
+        finish(path, job, "failed", f"{t['name']} isn't answering after the update.", out)
+    elif newer(want, after):
+        finish(path, job, "failed", f"Still on {after}; {want} is out.", out)
+    elif before == after:
+        finish(path, job, "ok", f"Already on {after}", out)
+    else:
+        finish(path, job, "ok", f"Updated from {before or 'an unknown version'} to {after}", out)
+
+
+def main() -> None:
+    cfg = load()
+    name = sys.argv[1] if len(sys.argv) == 2 else ""
+    if name == "--units":
+        print("\n".join(instances(cfg)))
+    elif name not in instances(cfg):
+        sys.exit(f"not a known job: {name!r}")
+    elif name == "all.state":
+        check_state(cfg)
+    elif name == "all.versions":
+        check_versions(cfg)
+    else:
+        do(cfg, name)
+
+
+if __name__ == "__main__":
+    main()

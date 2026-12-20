@@ -4,6 +4,7 @@
 #   role = "agent": hearth-agent.service only, which the server polls over the tailnet ([[host]] in its config)
 #   sudo ./install.sh            install/update, then self-test
 #   sudo ./install.sh new-token  replace the API token (server: the app needs the new one; agent: the server does)
+#   sudo ./install.sh pair        print a one-time sign-in link for a browser (server only)
 #   sudo ./install.sh new-readonly-token  replace the server's read-only token (GET-only, for local collectors)
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -95,6 +96,19 @@ elif [ "${1:-}" = new-readonly-token ]; then
     exit 1
 fi
 
+# ---------- sign-in link ----------
+if [ "${1:-}" = pair ]; then
+    [ "$ROLE" = server ] || { echo "only a server has the web app" >&2; exit 1; }
+    HDR=$(mktemp)
+    trap 'rm -f "$HDR"' EXIT
+    printf 'Authorization: Bearer %s\nTailscale-User-Login: %s\n' "$(cat /etc/hearth/token)" "$(cfg owner)" > "$HDR"
+    CODE=$(curl -sf -m 10 -X POST -H @"$HDR" http://127.0.0.1:$PORT/api/pair/new | python3 -c 'import json,sys; print(json.load(sys.stdin)["code"])')
+    HOST=$(tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))')
+    echo "Open https://$HOST:$SERVE_PORT/connect#$CODE"
+    echo "or open https://$HOST:$SERVE_PORT and type $CODE. Works once, for ten minutes."
+    exit 0
+fi
+
 # ---------- code ----------
 install -d -m 755 /opt/hearth /opt/hearth/app
 rm -rf /opt/hearth/app/hearth
@@ -103,7 +117,58 @@ cp server/pyproject.toml server/uv.lock server/.python-version /opt/hearth/app/
 find /opt/hearth/app -name __pycache__ -prune -exec rm -rf {} +
 (cd /opt/hearth/app && UV_PROJECT_ENVIRONMENT=/opt/hearth/venv UV_PYTHON_INSTALL_DIR=/opt/hearth/python \
     "$UV" sync --frozen --no-dev --no-install-project --python-preference only-managed -q)
+# The web app: built beforehand with `npm run build:web` in ios/, as a normal user. Swapped in whole, so an open page
+# never sees half of one version.
+if [ "$ROLE" = server ] && [ -f ios/dist/index.html ]; then
+    rm -rf /opt/hearth/web.new
+    cp -r ios/dist /opt/hearth/web.new
+    rm -rf /opt/hearth/web.old
+    if [ -d /opt/hearth/web ]; then mv /opt/hearth/web /opt/hearth/web.old; fi
+    mv /opt/hearth/web.new /opt/hearth/web
+    rm -rf /opt/hearth/web.old
+elif [ "$ROLE" = server ]; then
+    echo "no web app build in ios/dist (npm run build:web); leaving what's installed"
+fi
 chmod -R a+rX /opt/hearth
+
+# ---------- devices (fleet.toml) ----------
+# The jobs run as the owner (their SSH keys, their tools), never as hearth: hearth may only start the instances listed
+# by --units, through the polkit rule below.
+FLEET=/etc/hearth/fleet.toml
+if [ "$ROLE" = server ] && [ -e $FLEET ]; then
+    chown root:root $FLEET
+    chmod 644 $FLEET
+    install -m 755 server/deploy/hearth-fleet /opt/hearth/hearth-fleet
+    /opt/hearth/hearth-fleet --units > /dev/null   # a mistake in fleet.toml stops the install here
+    FLEET_USER=$(python3 -c 'import tomllib; print(tomllib.load(open("/etc/hearth/fleet.toml","rb"))["user"])')
+    FLEET_HOME=$(getent passwd "$FLEET_USER" | cut -d: -f6)
+    cat > /etc/systemd/system/hearth-fleet@.service <<EOF
+# Written by hearth's install.sh.
+[Unit]
+Description=Hearth devices: %i
+After=network-online.target tailscaled.service
+
+[Service]
+Type=oneshot
+User=$FLEET_USER
+WorkingDirectory=$FLEET_HOME
+Environment=HOME=$FLEET_HOME
+Environment=PATH=$FLEET_HOME/bin:$FLEET_HOME/.local/bin:/usr/local/bin:/usr/bin:/bin
+# /etc/hearth is closed to everyone but hearth, so systemd hands over this one file.
+LoadCredential=fleet.toml:$FLEET
+Environment=HEARTH_FLEET_CONFIG=%d/fleet.toml
+ExecStart=/opt/hearth/hearth-fleet %i
+StateDirectory=hearth-fleet
+StateDirectoryMode=0755
+UMask=0022
+TimeoutStartSec=20min
+Nice=5
+EOF
+    install -m 644 server/deploy/hearth-fleet.timer /etc/systemd/system/hearth-fleet.timer
+else
+    systemctl disable --now hearth-fleet.timer >/dev/null 2>&1 || true
+    rm -f /etc/systemd/system/hearth-fleet@.service /etc/systemd/system/hearth-fleet.timer
+fi
 
 # ---------- file access (from config) ----------
 # Valheim's admin/permitted/banned lists: traverse on each parent, read-write on the three files, nothing else.
@@ -136,7 +201,7 @@ done
 
 # ---------- service actions (polkit), from config ----------
 python3 - "$CONF" > /etc/polkit-1/rules.d/50-hearth.rules <<'EOF'
-import json, sys, tomllib
+import json, os, subprocess, sys, tomllib
 cfg = tomllib.load(open(sys.argv[1], "rb"))
 verbs = {"restart": ["restart"], "full": ["start", "stop", "restart"]}
 allowed = {}
@@ -145,6 +210,9 @@ for s in cfg.get("service", []):
     if v:
         unit = s["unit"] if "." in s["unit"] else s["unit"] + ".service"
         allowed[unit] = v
+if cfg.get("role", "server") == "server" and os.path.exists("/etc/hearth/fleet.toml"):
+    for i in subprocess.run(["/opt/hearth/hearth-fleet", "--units"], capture_output=True, text=True, check=True).stdout.split():
+        allowed[f"hearth-fleet@{i}.service"] = ["start"]
 print("// Written by hearth's install.sh from /etc/hearth/config.toml. Lets the hearth user start, stop or")
 print("// restart exactly these units and nothing else.")
 print(f"var HEARTH_UNITS = {json.dumps(allowed, indent=2)};")
@@ -249,6 +317,10 @@ fi
 systemctl daemon-reload
 systemctl enable $UNIT >/dev/null 2>&1
 systemctl restart $UNIT
+if [ -e /etc/systemd/system/hearth-fleet.timer ]; then
+    systemctl enable --now hearth-fleet.timer >/dev/null 2>&1
+    systemctl start --no-block hearth-fleet@all.versions.service hearth-fleet@all.state.service
+fi
 if [ -e /etc/systemd/system/hearth-smart.timer ]; then
     systemctl enable --now hearth-smart.timer >/dev/null 2>&1
     systemctl start hearth-smart.service  # now, so the app has data before the first hourly run
@@ -318,6 +390,18 @@ check test "$(code -H "Authorization: Bearer $TOKEN" http://127.0.0.1:$PORT/api/
 desc="serves the overview to the owner"
 check test "$(code -H "Authorization: Bearer $TOKEN" -H "Tailscale-User-Login: $OWNER" \
     http://127.0.0.1:$PORT/api/overview)" = 200
+if [ -f /opt/hearth/web/index.html ]; then
+    desc="serves the web app, and no API data without a token"
+    check sh -c "curl -sf http://127.0.0.1:$PORT/ | grep -q '<title>Hearth' && test \"\$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$PORT/api/fleet)\" = 401"
+    desc="refuses a wrong sign-in code"
+    check test "$(code -X POST -H "Tailscale-User-Login: $OWNER" -H 'Content-Type: application/json' -d '{"code":"AAAA-AAAA"}' http://127.0.0.1:$PORT/api/pair)" = 401
+fi
+if [ -e /etc/systemd/system/hearth-fleet.timer ]; then
+    desc="device checks run and report"
+    check sh -c "systemctl start hearth-fleet@all.state.service && systemctl start hearth-fleet@all.versions.service && test -s /var/lib/hearth-fleet/status.json"
+    desc="hearth may start a device job, but no other instance"
+    check sh -c "runuser -u hearth -- systemctl start --no-ask-password --no-block hearth-fleet@all.state.service && ! runuser -u hearth -- systemctl start --no-ask-password hearth-fleet@nope.nope.service"
+fi
 # The read-only token goes to curl in a root-only header file, so it never shows in a process list.
 RO_HDR=$(mktemp)
 trap 'rm -f "$RO_HDR"' EXIT
@@ -331,6 +415,7 @@ ro_refused() {
     local r
     for r in 'POST /api/services/hearth/restart' 'POST /api/games/x/rcon' 'POST /api/games/x/lists/admin' \
         'DELETE /api/games/x/lists/admin/1' 'POST /api/alerts/test' 'GET /api/alerts' 'GET /api/network' \
+        'POST /api/fleet/check' 'POST /api/pair/new' 'GET /api/fleet' 'GET /api/sessions' \
         'GET /api/overview' 'GET /api/services/hearth' 'GET /api/games' 'GET /api/audit' 'GET /api/events'; do
         [ "$(ro_code -X "${r%% *}" -d '{}' "http://127.0.0.1:$PORT${r#* }")" = 403 ] || return 1
     done

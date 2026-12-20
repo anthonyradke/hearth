@@ -38,6 +38,7 @@ public_ip = 600
 # (start/stop/restart). Units that would cut the app off (ssh, tailscaled, the Hearth host itself) should stay none.
 # cgroup: read CPU and memory from another cgroup instead of the unit's own (a glob; for units that start a
 # container, whose processes live in docker-<id>.scope).
+# probe: for something that is not a system unit (a user service): a URL that answers while it runs. actions = none.
 [[service]]
 unit = "ssh"
 name = "SSH"

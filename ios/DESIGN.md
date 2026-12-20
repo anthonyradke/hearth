@@ -1,4 +1,4 @@
-# Design: Hearth for iPhone
+# Design: Hearth for iPhone and the browser
 
 **Date:** 2026-09-23. **Goal:** open it, know in one second whether the server is fine, and fix the usual problems
 (a game server that needs a restart, a friend who needs whitelisting) without SSH. It's a sibling to Tally for iPhone:
@@ -22,7 +22,7 @@ something is wrong**. Changes to anything below get written here first.
   can be copied.
 
 ## Structure
-- A native tab bar (Liquid Glass on iOS 26) with four tabs: **Overview, Services, Games, Activity**. Tabs are peers
+- A native tab bar (Liquid Glass on iOS 26) with five tabs: **Overview, Devices, Services, Games, Activity**. Tabs are peers
   and each keeps its own stack. Re-tapping a tab pops it to its root.
 - Every tab is a native stack with a large title. These detail screens push from any tab: a metric (`/metric/cpu`),
   a service (`/service/valheim`), a game (`/game/ys`), Network, Backups and Settings. Settings is a gear on
@@ -32,6 +32,24 @@ something is wrong**. Changes to anything below get written here first.
   goes the other way.
 - Confirmations for actions that kick people (stop, restart) use the native action sheet and say who's online. Short
   inputs (whitelist a player, an RCON command) are form sheets. Nothing destructive happens on a single tap.
+
+## Devices (added 2026-12-19)
+- One question first, like Overview: *Up to date*, or *3 updates*, with Check now beside it. Update all appears only when
+  more than one thing can be updated from here.
+- One panel per machine, in the config's order, never sorted by state: a machine stays where you expect it. The line under
+  its name says the most useful thing first: offline and since when, gaming, in use, threads running, load.
+- A tool row is the name, then the version in plain words ("2.1.350, 2.1.353 is out"). Its right side is one of three: an ink
+  Update pill, a quiet check, or where to update it instead. The pill turns into a spinner in place, so nothing moves.
+- Wake shows only when a machine is off, Sleep only when it's on. Sleep always asks. A T3 update asks only when threads would
+  be interrupted, and says how many.
+- A refusal is shown in the row it belongs to, in the words the machine gave.
+
+## In the browser (added 2026-12-19)
+- The same screens and parts. From 900 px the tab bar is a sidebar and Devices has two columns; below that it's a bar along
+  the bottom. Content is at most 1120 wide and lines up with the title.
+- No glass: nothing scrolls under the bars. The gear is in every screen's header instead of a native toolbar.
+- A mouse gets a hover color on rows and the keyboard gets a 2 px ink focus ring.
+- Signing in is one field for an eight-character code. A link can carry the code after `#`, so it never reaches a log.
 
 ## Color
 - Neutrals are Apple's system grouped palette, the same as Tally (`#F2F2F7` / black; panels white / `#1C1C1E`). One

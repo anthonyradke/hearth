@@ -7,10 +7,10 @@ import { StaleBanner, StateView } from '@/components/StateView'
 import { Tile } from '@/components/Tile'
 import { Txt } from '@/components/Txt'
 import type { BackupSummary, HostSummary, Issue, Overview } from '@/lib/api'
-import { useOverview, usePull } from '@/lib/data'
+import { useFleet, useOverview, usePull } from '@/lib/data'
 import { ago, bits, bytes, count, pct, span, temp, when } from '@/lib/format'
 import { gameLabel, healthColor, issueFor, levelColor, metricHref, remoteOf } from '@/lib/status'
-import { space, useTheme } from '@/theme'
+import { page, space, useTheme } from '@/theme'
 
 export default function OverviewScreen() {
   const q = useOverview()
@@ -18,11 +18,11 @@ export default function OverviewScreen() {
   const { c } = useTheme()
   return (
     <>
-      <Stack.Toolbar placement="right">
+      {process.env.EXPO_OS === 'ios' && <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button icon="gearshape" accessibilityLabel="Settings" onPress={() => router.push('/settings')} />
-      </Stack.Toolbar>
+      </Stack.Toolbar>}
       <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: c.bg }}
-        contentContainerStyle={{ padding: space.l, paddingBottom: 120 }}
+        contentContainerStyle={page}
         refreshControl={<RefreshControl {...pull} />}>
         <StaleBanner q={q} />
         {q.data ? <Body o={q.data} /> : <StateView q={q} />}
@@ -54,6 +54,7 @@ function issueHref(i: Issue, local?: string): string | undefined {
 function Body({ o }: { o: Overview }) {
   const { c } = useTheme()
   const issues = o.status.issues
+  const fleet = useFleet().data
   const color = levelColor(o.status.level, c)
   const alert = (...ids: string[]) => levelColor(issueFor(issues, ...ids)?.severity, c)
   const bat = o.battery
@@ -141,6 +142,11 @@ function Body({ o }: { o: Overview }) {
       <View style={{ gap: space.s + 2 }}>
         <Txt variant="title2" accessibilityRole="header" style={{ paddingHorizontal: space.xs }}>{remotes.length ? 'Everything' : 'Server'}</Txt>
         <Group>
+          {fleet?.configured && (
+            <Row label="Devices" sf="laptopcomputer.and.iphone" md="devices" href="/devices"
+              value={fleet.updates ? `${fleet.updates} ${fleet.updates === 1 ? 'update' : 'updates'}` : 'Up to date'}
+              sub={`${fleet.machines.filter((m) => m.online).map((m) => m.name).join(', ')} on`} />
+          )}
           <Row label="Services" sf="server.rack" md="dns" href="/services"
             value={broken ? `${broken} down` : `${running} running`}
             sub={off ? `${off} stopped on purpose` : undefined} />

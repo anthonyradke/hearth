@@ -23,7 +23,7 @@ function explain(e: unknown): { refused: boolean; title: string; body: string } 
   if (e instanceof ApiError && e.status === 401)
     return { refused: true, title: 'Token refused', body: 'Hearth didn’t accept the saved token. It may have been replaced with install.sh new-token. Enter the new one in Settings.' }
   if (e instanceof ApiError && e.status === 403)
-    return { refused: true, title: 'Not your tailnet login', body: 'Hearth only answers the owner’s Tailscale login. Check which account Tailscale is signed in with on this phone.' }
+    return { refused: true, title: 'Not your tailnet login', body: 'Hearth only answers the owner’s Tailscale login. Check which account Tailscale is signed in with on this device.' }
   if (e instanceof ApiError && e.status < 500)
     return { refused: true, title: 'Hearth had a problem', body: e.message }
   return { refused: false, title: 'Can’t reach Hearth', body: 'It’s only reachable over Tailscale. Check that Tailscale is on, then try again.' }

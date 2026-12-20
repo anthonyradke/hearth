@@ -12,15 +12,20 @@ export function Tap({ href, onPress, feedback = 'scale', style, children, ...res
   Omit<PressableProps, 'style' | 'children'> & { href?: Href; feedback?: Feedback; style?: StyleProp<ViewStyle>; children: ReactNode }) {
   const { c } = useTheme()
   const [pressed, setPressed] = useState(false)
+  const [hover, setHover] = useState(false) // a mouse only
   return (
     <Pressable
       accessibilityRole="button"
       {...rest}
+      onHoverIn={() => setHover(true)}
+      onHoverOut={() => setHover(false)}
       onPressIn={(e) => { setPressed(true); rest.onPressIn?.(e) }}
       onPressOut={(e) => { setPressed(false); rest.onPressOut?.(e) }}
       onPress={(e) => { onPress?.(e); if (href) router.push(href) }}
       style={[
         style,
+        hover && !rest.disabled && feedback === 'highlight' ? { backgroundColor: c.hover } : null,
+        hover && !rest.disabled && feedback === 'scale' ? { opacity: 0.85 } : null,
         pressed && feedback === 'scale' ? { transform: [{ scale: 0.97 }] } : null,
         pressed && feedback === 'highlight' ? { backgroundColor: c.fill } : null,
         pressed && feedback === 'opacity' ? { opacity: 0.5 } : null,

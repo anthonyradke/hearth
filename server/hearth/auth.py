@@ -2,6 +2,9 @@
 on every tailnet request must match the configured owner, so the token alone isn't enough from another person's
 device. Serve strips any client-sent copy of that header, so it can't be forged through Serve.
 
+A browser signed in to the web app has a token of its own (sessions.py), which opens what the full token opens and can
+be revoked by itself.
+
 There are two tokens. The full token (the app's) opens every route. The read-only token (readonly_token_file, for
 local collectors) opens only the GET routes in READONLY_ROUTES and is refused with 403 everywhere else: actions,
 RCON, list edits, the test alert, and the read routes that carry secrets or personal data (journal lines, the ntfy
@@ -45,6 +48,15 @@ def _matches(got: str, token: str) -> bool:
     return bool(token) and hmac.compare_digest(got, token)
 
 
+def owner_login(request: Request) -> str:
+    """The Tailscale login Serve added, which must be the owner's. "local" when no owner is configured."""
+    login = request.headers.get("tailscale-user-login", "")
+    owner = request.app.state.cfg.owner
+    if owner and login != owner:
+        raise HTTPException(403, "not the owner's tailnet login")
+    return login or "local"
+
+
 def check(request: Request) -> str:
     """Returns who is asking (their Tailscale login, or "local"). Raises 401/403."""
     app = request.app.state
@@ -53,14 +65,14 @@ def check(request: Request) -> str:
     # Compare against both tokens every time, so timing doesn't say which one (if either) was close.
     full = _matches(presented, app.token)
     readonly = _matches(presented, getattr(app, "readonly_token", ""))
+    sessions = getattr(app, "sessions", None)
+    if not full and not readonly and sessions is not None and sessions.valid(presented):
+        full = True
     if not presented or not (full or readonly):
         raise HTTPException(401, "bad or missing token")
-    login = request.headers.get("tailscale-user-login", "")
-    owner = app.cfg.owner
-    if owner and login != owner:
-        raise HTTPException(403, "not the owner's tailnet login")
+    login = owner_login(request)
     if not full:
         route = request.scope.get("route")
         if (request.method, getattr(route, "path", None)) not in READONLY_ROUTES:
             raise HTTPException(403, "the read-only token can't use this route")
-    return login or "local"
+    return login

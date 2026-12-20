@@ -29,6 +29,13 @@ export const useNetwork = () => useQuery({ queryKey: ['network'], queryFn: api.n
 export const useBackups = () => useQuery({ queryKey: ['backups'], queryFn: api.backups, refetchInterval: 60_000 })
 export const useEvents = () => useQuery({ queryKey: ['events'], queryFn: () => api.events(), refetchInterval: 30_000 })
 export const useAudit = () => useQuery({ queryKey: ['audit'], queryFn: api.audit, refetchInterval: 30_000 })
+/** Quick while something is updating or waking, so the page shows it finish. */
+export const useFleet = () => useQuery({
+  queryKey: ['fleet'], queryFn: api.fleet,
+  refetchInterval: (q) =>
+    (q.state.data?.machines.some((m) => [...m.tools, ...m.actions].some((x) => x.job?.state === 'running')) ? 2_500 : LIVE),
+})
+export const useSessions = () => useQuery({ queryKey: ['sessions'], queryFn: api.sessions, staleTime: 0, refetchOnMount: 'always', refetchInterval: LIVE })
 export const useAlerts = () => useQuery({ queryKey: ['alerts'], queryFn: api.alerts, refetchInterval: 30_000 })
 
 /** Short ranges refresh with the samples (30 s); long ones barely change. */

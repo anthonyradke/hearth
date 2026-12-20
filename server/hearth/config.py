@@ -18,6 +18,7 @@ class Service:
     group: str = "Other"
     actions: str = "none"
     cgroup: str = ""
+    probe: str = ""   # a URL: for something that isn't a system unit (a user service). Any answer below 500 = running
 
 
 @dataclass
@@ -94,6 +95,9 @@ class Config:
     disks: list[str] = field(default_factory=lambda: ["/"])
     smart: list[str] = field(default_factory=list)  # devices whose SMART data hearth-smart.timer records
     smart_dir: str = "/var/lib/hearth-smart"
+    web_dir: str = "/opt/hearth/web"             # the web app's files; missing = no web app
+    fleet_file: str = "/etc/hearth/fleet.toml"   # the Devices page (fleet.py); missing = no devices
+    fleet_dir: str = "/var/lib/hearth-fleet"
     sample: dict[str, int] = field(default_factory=lambda: {
         "system": 30, "services": 30, "games": 60, "network": 60, "public_ip": 600})
     services: list[Service] = field(default_factory=list)
@@ -119,7 +123,8 @@ class Config:
 
 def parse(raw: dict) -> Config:
     c = Config()
-    for k in ("role", "name", "owner", "db", "token_file", "readonly_token_file", "disks", "smart", "smart_dir"):
+    for k in ("role", "name", "owner", "db", "token_file", "readonly_token_file", "disks", "smart", "smart_dir",
+              "web_dir", "fleet_file", "fleet_dir"):
         if k in raw:
             setattr(c, k, raw[k])
     if c.role not in ROLES:
@@ -130,6 +135,8 @@ def parse(raw: dict) -> Config:
     for s in c.services:
         if s.actions not in ACTIONS:
             raise ValueError(f"service {s.unit}: actions must be one of {ACTIONS}")
+        if s.probe and s.actions != "none":
+            raise ValueError(f"service {s.unit}: a probed service isn't a system unit, so actions must be none")
     c.games = [Game(**g) for g in raw.get("game", [])]
     for g in c.games:
         if g.kind not in ("minecraft", "valheim"):

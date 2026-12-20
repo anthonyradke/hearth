@@ -7,7 +7,7 @@ import type { Service } from '@/lib/api'
 import { useServices, usePull } from '@/lib/data'
 import { bytes, span, until } from '@/lib/format'
 import { healthColor, healthLabel } from '@/lib/status'
-import { space, useTheme } from '@/theme'
+import { page, space, useTheme } from '@/theme'
 
 /** "Running · 1.2 GB · 6 days", "Scheduled · in 8 h", "Stopped". */
 export function serviceLine(s: Service): string {
@@ -38,7 +38,7 @@ export default function Services() {
   const d = q.data
   return (
     <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: c.bg }}
-      contentContainerStyle={{ padding: space.l, paddingBottom: 120 }} refreshControl={<RefreshControl {...pull} />}>
+      contentContainerStyle={page} refreshControl={<RefreshControl {...pull} />}>
       <StaleBanner q={q} />
       {!d ? <StateView q={q} shape="list" /> : !d.hosts || d.hosts.length < 2 ? (
         <View style={{ gap: space.xxl }}>

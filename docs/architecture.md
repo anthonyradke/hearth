@@ -57,6 +57,37 @@ under `smart`. It runs `server/deploy/hearth-smart` as root with only `CAP_SYS_R
 to those devices, saving `smartctl --json` output in `/var/lib/hearth-smart`. Hearth parses the files
 (`collectors/smart.py`). A disk that's spun down isn't woken; its last file stays.
 
+## Devices
+
+The agent is for machines whose services matter. Devices (`fleet.toml`) is for every machine, including laptops and
+desktops that sleep, and needs nothing installed on them: a Tailscale name says whether a machine is online, and SSH does
+the rest.
+
+The work needs the owner's SSH keys and tools, so it doesn't happen in the backend. `server/deploy/hearth-fleet` runs as the
+owner in `hearth-fleet@<job>.service`, one unit per job:
+
+- `all.versions` (hourly timer, and Check now) reads every tool's installed version and the newest one from npm's
+  dist-tags. `all.state` counts running agent threads and runs each machine's `state` command; it is started at most once a
+  minute, while the page is open.
+- `<machine>.<action>` runs a command named in the config, such as wake or sleep.
+- `<machine>.update-<tool>` runs the tool's own updater, then reads the version back. An updater that reports success but
+  leaves the old version counts as failed. A tool marked `guard` is refused while threads are running on that machine, or
+  when that can't be determined, unless the request is the `.force` job the app starts after asking.
+
+`install.sh` writes the polkit rule from `hearth-fleet --units`, so the backend can start those exact instances and nothing
+else. Requests carry no text that reaches a command. `fleet.toml` is handed to the job as a systemd credential, since
+`/etc/hearth` is closed to other users. Results are JSON in `/var/lib/hearth-fleet`, which the backend only reads.
+
+## The web app and browser sign-in
+
+`npm run build:web` exports the app to static files and `install.sh` copies them to `/opt/hearth/web`. The backend serves
+them from the same origin as the API, with a content security policy that allows only its own scripts and connections.
+
+A signed-in device, or `sudo ./install.sh pair` on the server, creates an eight-character code that works once, for ten
+minutes. A browser posts it to `/api/pair` with the owner's Tailscale login and gets a token of its own; the server keeps
+only a SHA-256 hash. Eight wrong codes cancel every open code. The token lives in the browser's `localStorage` rather
+than a cookie because cookies ignore the port, and other apps served from the same host name would receive it.
+
 ## The read-only token
 
 The server accepts a second bearer token, `readonly_token_file` in the config (`/etc/hearth/token-readonly` by

@@ -8,7 +8,7 @@ import type { Smart, System } from '@/lib/api'
 import { usePull, useSystem } from '@/lib/data'
 import { ago, bits, bytes, count, pct, span, temp, when } from '@/lib/format'
 import { hostKey } from '@/lib/status'
-import { radius, space, useTheme } from '@/theme'
+import { page, radius, space, useTheme } from '@/theme'
 
 type Key = 'cpu' | 'ram' | 'disk' | 'temp' | 'net' | 'battery' | 'gpu'
 
@@ -28,7 +28,7 @@ export default function Metric() {
     <>
       <Stack.Screen options={{ title: `${TITLES[key] ?? ''}${host ? ` · ${host}` : ''}` }} />
       <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: c.bg }}
-        contentContainerStyle={{ padding: space.l, paddingBottom: 120, gap: space.section - 4 }}
+        contentContainerStyle={[page, { gap: space.section - 4 }]}
         refreshControl={<RefreshControl {...pull} />}>
         <StaleBanner q={q} />
         {q.data ? <Body k={key} s={q.data} h={(m) => hostKey(m, host)} /> : <StateView q={q} shape="detail" />}

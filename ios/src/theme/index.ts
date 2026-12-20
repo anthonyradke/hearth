@@ -9,6 +9,7 @@ const light = {
   panelRaised: '#FFFFFF',
   fill: '#E9E9EE',        // tertiarySystemFill on grouped bg
   fillStrong: '#DCDCE1',
+  hover: '#F7F7FA',       // a row under the mouse
   sep: 'rgba(60,60,67,0.18)',
   label: '#000000',
   label2: '#6C6C70',      // secondaryLabel, 4.9:1 on bg
@@ -28,6 +29,7 @@ const dark: typeof light = {
   panelRaised: '#2C2C2E',
   fill: '#2C2C2E',
   fillStrong: '#3A3A3C',
+  hover: '#242426',
   sep: 'rgba(84,84,88,0.55)',
   label: '#FFFFFF',
   label2: '#98989F',
@@ -51,10 +53,19 @@ export function useTheme() {
 export type Theme = ReturnType<typeof useTheme>
 
 // Spacing rhythm: 4-pt base. Tight inside a panel (8-12), 28-32 between sections.
+/** From this width on, the web app has a sidebar and two columns. */
+export const WIDE = 900
+
 export const space = { xs: 4, s: 8, m: 12, l: 16, xl: 20, xxl: 24, section: 32 } as const
 
 // Shape lock: actions are pills, panels 24, metric tiles 20 (two share a row), inputs 12, dots are circles.
 export const radius = { input: 12, tile: 20, panel: 24, pill: 999 } as const
+
+// Every tab's scroll content. In a wide browser it stays a readable column, lined up with the title.
+export const page = {
+  padding: space.l, paddingBottom: process.env.EXPO_OS === 'web' ? 48 : 120,
+  width: '100%' as const, maxWidth: 1120,
+}
 
 // Type ramp (iOS): one display size per screen. Every live number is tabular.
 export const font = {

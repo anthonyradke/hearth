@@ -10,7 +10,7 @@ import { confirm } from '@/lib/actions'
 import { queryClient, usePull } from '@/lib/data'
 import { LIST_TITLES, useLists } from '@/lib/lists'
 import { toast } from '@/lib/toast'
-import { space, useTheme } from '@/theme'
+import { page, space, useTheme } from '@/theme'
 
 const FOOTERS: Record<ListName, string> = {
   admin: 'Admins can use devcommands in the F5 console. If a new admin gets “not admin”, restart the server.',
@@ -41,7 +41,7 @@ export default function Lists() {
     <>
       <Stack.Screen options={{ title: LIST_TITLES[list] ?? '' }} />
       <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: c.bg }}
-        contentContainerStyle={{ padding: space.l, paddingBottom: 120 }} refreshControl={<RefreshControl {...pull} />}>
+        contentContainerStyle={page} refreshControl={<RefreshControl {...pull} />}>
         <StaleBanner q={q} />
         {!q.data ? <StateView q={q} shape="list" /> : (
           <View style={{ gap: space.xxl }}>

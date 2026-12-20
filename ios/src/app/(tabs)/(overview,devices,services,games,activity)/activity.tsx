@@ -8,7 +8,7 @@ import { Txt } from '@/components/Txt'
 import type { Alert, Audit, Event } from '@/lib/api'
 import { useAlerts, useAudit, useEvents, useGames, usePull, useServices } from '@/lib/data'
 import { clock, dayLabel, span } from '@/lib/format'
-import { radius, space, useTheme } from '@/theme'
+import { page, radius, space, useTheme } from '@/theme'
 
 type Tab = 'all' | 'alerts' | 'actions'
 interface Item { key: string; ts: number; sf: SFSymbol; md: string; text: string; sub?: string; tone?: 'neg' | 'warn' }
@@ -107,7 +107,7 @@ export default function Activity() {
 
   return (
     <SectionList contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: c.bg }}
-      contentContainerStyle={{ padding: space.l, paddingBottom: 120 }}
+      contentContainerStyle={page}
       refreshControl={<RefreshControl {...pull} />}
       sections={q.data ? sections : []} keyExtractor={(i) => i.key} stickySectionHeadersEnabled={false}
       ListHeaderComponent={

@@ -14,7 +14,7 @@ import type { GameDetail } from '@/lib/api'
 import { useGame, usePull, useServices } from '@/lib/data'
 import { bytes, span, when } from '@/lib/format'
 import { gameLabel, healthColor } from '@/lib/status'
-import { space, useTheme } from '@/theme'
+import { page, space, useTheme } from '@/theme'
 
 export default function GameScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
@@ -25,7 +25,7 @@ export default function GameScreen() {
     <>
       <Stack.Screen options={{ title: q.data?.name ?? '' }} />
       <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: c.bg }}
-        contentContainerStyle={{ padding: space.l, paddingBottom: 120 }} refreshControl={<RefreshControl {...pull} />}>
+        contentContainerStyle={page} refreshControl={<RefreshControl {...pull} />}>
         <StaleBanner q={q} />
         {q.data ? <Body g={q.data} /> : <StateView q={q} shape="detail" />}
       </ScrollView>

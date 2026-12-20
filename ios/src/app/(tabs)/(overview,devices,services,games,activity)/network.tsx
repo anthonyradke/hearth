@@ -11,7 +11,7 @@ import { Txt } from '@/components/Txt'
 import type { Network as Net, Peer } from '@/lib/api'
 import { useNetwork, usePull } from '@/lib/data'
 import { ago, bytes, count, pct, until, when } from '@/lib/format'
-import { space, useTheme } from '@/theme'
+import { page, space, useTheme } from '@/theme'
 import type { SFSymbol } from 'expo-symbols'
 
 const OS_ICON: Record<string, [SFSymbol, string]> = {
@@ -25,7 +25,7 @@ export default function NetworkScreen() {
   const { c } = useTheme()
   return (
     <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: c.bg }}
-      contentContainerStyle={{ padding: space.l, paddingBottom: 120 }} refreshControl={<RefreshControl {...pull} />}>
+      contentContainerStyle={page} refreshControl={<RefreshControl {...pull} />}>
       <StaleBanner q={q} />
       {q.data ? <Body n={q.data} /> : <StateView q={q} shape="list" />}
     </ScrollView>

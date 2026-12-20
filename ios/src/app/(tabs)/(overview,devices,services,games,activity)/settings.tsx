@@ -1,15 +1,17 @@
 import { useState } from 'react'
-import { ActionSheetIOS, Alert, ScrollView, View } from 'react-native'
+import { ScrollView, View } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
 import * as Haptics from 'expo-haptics'
 import Constants from 'expo-constants'
 import { Group, Row } from '@/components/Row'
 import { Txt } from '@/components/Txt'
-import { api } from '@/lib/api'
-import { queryClient, useAlerts, useOverview } from '@/lib/data'
+import { confirm } from '@/lib/actions'
+import { api, type Session } from '@/lib/api'
+import { queryClient, useAlerts, useOverview, useSessions } from '@/lib/data'
 import { ago } from '@/lib/format'
+import { toast } from '@/lib/toast'
 import { useServer } from '@/lib/server'
-import { space, useTheme } from '@/theme'
+import { page, space, useTheme } from '@/theme'
 
 export default function Settings() {
   const { c } = useTheme()
@@ -17,33 +19,59 @@ export default function Settings() {
   const disconnect = useServer((s) => s.disconnect)
   const host = useOverview().data?.host
 
-  const confirm = () => {
-    const go = () => { queryClient.clear(); disconnect() }
-    const message = 'The token is removed from this phone. You’ll need it again to reconnect.'
-    if (process.env.EXPO_OS === 'ios') {
-      ActionSheetIOS.showActionSheetWithOptions(
-        { title: 'Disconnect from Hearth?', message, options: ['Disconnect', 'Cancel'], destructiveButtonIndex: 0, cancelButtonIndex: 1 },
-        (i) => { if (i === 0) go() })
-    } else {
-      Alert.alert('Disconnect from Hearth?', message, [{ text: 'Cancel', style: 'cancel' }, { text: 'Disconnect', style: 'destructive', onPress: go }])
+  const web = process.env.EXPO_OS === 'web'
+  const leave = async () => {
+    const ok = await confirm(web ? 'Sign out of Hearth?' : 'Disconnect from Hearth?',
+      web ? 'You’ll need a new code from another device to sign in here again.'
+        : 'The token is removed from this phone. You’ll need it again to reconnect.', web ? 'Sign out' : 'Disconnect', true)
+    if (!ok) return
+    if (web) { // forget this browser on the server too
+      const mine = (await api.sessions().catch(() => null))?.sessions.find((x) => x.current)
+      if (mine) await api.signOut(mine.id).catch(() => {})
     }
+    queryClient.clear()
+    disconnect()
   }
 
   return (
     <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: c.bg }}
-      contentContainerStyle={{ padding: space.l, paddingBottom: 120 }}>
+      contentContainerStyle={page}>
       <View style={{ gap: space.section - 4 }}>
         <Group header="Server" footer="Hearth is only reachable over Tailscale, and only answers your own Tailscale login.">
-          <Row label="Address" sub={url || 'Same origin (web preview)'} />
+          <Row label="Address" sub={web ? window.location.origin : url} />
           {host && <Row label="Host" value={host.hostname} sub={`${host.os} · kernel ${host.kernel}`} />}
-          {process.env.EXPO_OS !== 'web' && <Row label="Disconnect" destructive onPress={confirm} />}
+          <Row label={web ? 'Sign out' : 'Disconnect'} destructive onPress={leave} />
         </Group>
+        <SessionsGroup />
         <AlertsGroup />
         <Txt variant="foot" tone="label3" style={{ textAlign: 'center' }}>
           Hearth {Constants.expoConfig?.version ?? ''}
         </Txt>
       </View>
     </ScrollView>
+  )
+}
+
+/** Browsers signed in to the web app, and a code to add another. */
+function SessionsGroup() {
+  const q = useSessions()
+  const [code, setCode] = useState<string | null>(null)
+  const fail = (e: unknown) => toast({ text: e instanceof Error ? e.message : 'That didn’t work', tone: 'error' })
+  const add = async () => { try { setCode((await api.newCode()).code) } catch (e) { fail(e) } }
+  const remove = async (s: Session) => {
+    if (!await confirm(`Sign out ${s.label}?`, 'That browser needs a new code to get back in.', 'Sign out', true)) return
+    try { await api.signOut(s.id) } catch (e) { fail(e) }
+    queryClient.invalidateQueries({ queryKey: ['sessions'] })
+  }
+  return (
+    <Group header="Signed-in browsers" footer={code ? 'Open Hearth on the other device and type this code. It works once, for ten minutes.'
+      : 'To use Hearth like an app on an iPhone, open it in Safari, tap Share, then Add to Home Screen.'}>
+      {(q.data?.sessions ?? []).map((s) => (
+        <Row key={s.id} label={s.label} sub={s.current ? 'This one' : `Last used ${ago(s.seen)}`} onPress={s.current ? undefined : () => remove(s)}
+          value={s.current ? undefined : 'Sign out'} chevron={false} />
+      ))}
+      <Row label={code ?? 'Add a device'} sub={code ? 'Tap for a new code' : undefined} onPress={add} chevron={false} />
+    </Group>
   )
 }
 

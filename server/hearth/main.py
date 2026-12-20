@@ -8,6 +8,9 @@ from .actions import router as actions_router
 from .api import router
 from .auth import load_readonly_token, load_token
 from .db import DB
+from .fleet import Fleet, router as fleet_router
+from .sessions import Sessions, router as sessions_router
+from .web import router as web_router
 from .alerts import Alerts
 from .sampler import Sampler
 
@@ -23,14 +26,19 @@ def create_app(cfg: config.Config | None = None, db: DB | None = None, start: bo
         yield
         app.state.sampler.stop()
 
-    app = FastAPI(title="Hearth", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None)
+    app = FastAPI(title="Hearth", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.cfg, app.state.db = cfg, db
     app.state.token = load_token(cfg.token_file)
     app.state.readonly_token = load_readonly_token(cfg.readonly_token_file, app.state.token)
+    app.state.sessions = Sessions(db)
+    app.state.fleet = Fleet(cfg.fleet_file, cfg.fleet_dir)
     app.state.alerts = Alerts(cfg, db)
     app.state.sampler = Sampler(cfg, db, alerts=app.state.alerts)
     app.include_router(router)
     app.include_router(actions_router)
+    app.include_router(fleet_router)
+    app.include_router(sessions_router)
+    app.include_router(web_router)  # last: it answers every path the API doesn't
     return app
 
 

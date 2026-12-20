@@ -1,6 +1,6 @@
 """Unit state, memory and CPU from `systemctl show`, and recent journal lines."""
 from __future__ import annotations
-import glob, json, subprocess, time
+import glob, json, subprocess, time, urllib.error, urllib.request
 
 PROPS = ["Id", "Description", "ActiveState", "SubState", "UnitFileState", "Type", "MemoryCurrent", "CPUUsageNSec",
          "ActiveEnterTimestamp", "ActiveExitTimestamp", "NRestarts", "Result", "MainPID", "InvocationID",
@@ -92,6 +92,23 @@ def health(s: dict) -> str:
     return "down" if expected_active(s) else "stopped"
 
 
+def probe(url: str, timeout: float = 4) -> bool:
+    """Whether something answers at url. A refusal (401, 404) is still an answer."""
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as r:
+            return r.status < 500
+    except urllib.error.HTTPError as e:
+        return e.code < 500
+    except (OSError, ValueError):
+        return False
+
+
+def probed(s: dict, up: bool) -> dict:
+    """A service that isn't a system unit: systemd knows nothing about it here, so the probe decides."""
+    return {**s, "description": "", "active": "active" if up else "inactive", "sub": "answering" if up else "not answering",
+            "enabled": "enabled", "type": "", "result": "", "since": None, "restarts": 0, "pid": None, "invocation": None}
+
+
 class Services:
     def __init__(self, services):
         self.services = services
@@ -108,6 +125,8 @@ class Services:
         result, samples = [], {}
         for svc, b in zip(self.services, blocks):
             s = normalize(b)
+            if svc.probe:
+                s = probed(s, probe(svc.probe))
             if svc.cgroup:
                 mem, cpu = cgroup_usage(svc.cgroup)
                 if mem is not None:

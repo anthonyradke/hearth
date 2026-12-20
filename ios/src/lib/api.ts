@@ -99,20 +99,20 @@ export interface Network {
 }
 
 export interface BackupSummary { available?: boolean; last_success: number | null; result: string | null; age_hours: number | null; next: number | null; local?: { last_success: number | null; result: string | null } | null }
-export interface Job { started: number | null; finished: number | null; result: string; error: string | null }
+export interface BackupJob { started: number | null; finished: number | null; result: string; error: string | null }
 export interface Backups {
   available: boolean; error?: string; schema?: number; updated?: number | null; last_success?: number | null
   age_hours?: number | null
-  backup?: Job & { tag?: string; snapshot?: string; bytes_added?: number; bytes_uploaded?: number; bytes_total?: number; files_new?: number; files_changed?: number; files_total?: number; missing_sources?: string[] } | null
-  check?: Job & { subset?: string } | null
-  drill?: Job & { snapshot?: string; files?: { path: string; bytes: number; integrity?: string }[] } | null
+  backup?: BackupJob & { tag?: string; snapshot?: string; bytes_added?: number; bytes_uploaded?: number; bytes_total?: number; files_new?: number; files_changed?: number; files_total?: number; missing_sources?: string[] } | null
+  check?: BackupJob & { subset?: string } | null
+  drill?: BackupJob & { snapshot?: string; files?: { path: string; bytes: number; integrity?: string }[] } | null
   repo?: { snapshots: number; size_bytes: number; measured: number | null } | null
   sources?: { path: string; bytes: number }[]
   timers?: Record<'backup' | 'check' | 'drill', { active: boolean; next: number | null; last: number | null }>
   /** The second copy, on the other machine's disk. */
   local?: {
     updated: number | null; last_success: number | null; age_hours: number | null
-    backup: (Job & { bytes_added?: number }) | null; frequent: Job | null; check: Job | null; drill: Job | null
+    backup: (BackupJob & { bytes_added?: number }) | null; frequent: BackupJob | null; check: BackupJob | null; drill: BackupJob | null
     repo: { snapshots: number; size_bytes: number; measured: number | null } | null
   } | null
   /** The off-site repository and the local copy compared after each nightly. */
@@ -138,6 +138,23 @@ export interface ListPlayer { id: string; name: string | null }
 export interface ListsInfo { lists: Record<ListName, ListPlayer[]>; known: ListPlayer[]; note: string }
 export interface Audit { id: number; ts: number; who: string; action: string; target: string; result: string; detail: string }
 
+/** One run of an action or update. "busy" = refused because threads are running there. */
+export interface Job { state: 'running' | 'ok' | 'failed' | 'busy'; message: string; started: number; finished: number | null }
+export interface Tool {
+  id: string; name: string; current: string | null; latest: string | null; checked: number | null
+  behind: boolean; can_update: boolean; guard: boolean; note: string | null; job: Job | null
+}
+export interface DeviceAction { id: string; label: string; confirm: string | null; when: 'online' | 'offline' | null; job: Job | null }
+export interface Device {
+  id: string; name: string; kind: 'server' | 'laptop' | 'desktop'; host: string | null; online: boolean; last_seen: number | null
+  /** Running T3 threads; null when nobody can say. */
+  busy: number | null
+  mode: string | null; state_ts: number | null; actions: DeviceAction[]; tools: Tool[]
+}
+export interface Fleet { configured: boolean; machines: Device[]; checked: number | null; latest_ok: boolean | null; updates: number }
+/** A browser signed in to the web app. */
+export interface Session { id: string; label: string; created: number; seen: number; current: boolean }
+
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message) }
 }
@@ -161,6 +178,8 @@ export async function call<T>(method: string, path: string, body?: unknown, time
     const data = await res.json().catch(() => ({}))
     if (!res.ok) {
       const detail = typeof data?.detail === 'string' ? data.detail : `Request failed (${res.status})`
+      // This browser was signed out from another device: back to the sign-in screen.
+      if (res.status === 401 && process.env.EXPO_OS === 'web' && token && !creds) useServer.getState().disconnect()
       throw new ApiError(res.status, detail)
     }
     return data as T
@@ -190,5 +209,12 @@ export const api = {
   lists: (id: string) => call<ListsInfo>('GET', `/games/${encodeURIComponent(id)}/lists`),
   listAdd: (id: string, list: ListName, steamId: string) => call<ListsInfo>('POST', `/games/${encodeURIComponent(id)}/lists/${list}`, { id: steamId }),
   listRemove: (id: string, list: ListName, steamId: string) => call<ListsInfo>('DELETE', `/games/${encodeURIComponent(id)}/lists/${list}/${steamId}`),
+  fleet: () => call<Fleet>('GET', '/fleet'),
+  checkUpdates: () => call<{ ok: true }>('POST', '/fleet/check'),
+  deviceAction: (machine: string, action: string, force = false) =>
+    call<{ ok: true }>('POST', `/fleet/${encodeURIComponent(machine)}/${encodeURIComponent(action)}`, { force }, 30_000),
+  sessions: () => call<{ sessions: Session[] }>('GET', '/sessions'),
+  newCode: () => call<{ code: string; expires: number }>('POST', '/pair/new'),
+  signOut: (id: string) => call<{ ok: true }>('DELETE', `/sessions/${encodeURIComponent(id)}`),
   testAlert: () => call<{ ok: true }>('POST', '/alerts/test'),
 }

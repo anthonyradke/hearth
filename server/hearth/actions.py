@@ -31,9 +31,9 @@ class OpError(Exception):
 
 
 # ---------- operations (shared with the agent) ----------
-def systemctl(verb: str, unit: str, timeout: int = 150) -> tuple[bool, str]:
+def systemctl(verb: str, unit: str, timeout: int = 150, extra: tuple[str, ...] = ()) -> tuple[bool, str]:
     try:
-        r = subprocess.run(["systemctl", verb, unit, "--no-ask-password"], capture_output=True, text=True,
+        r = subprocess.run(["systemctl", verb, unit, "--no-ask-password", *extra], capture_output=True, text=True,
                            timeout=timeout)
     except subprocess.TimeoutExpired:
         return False, f"still going after {timeout} s"

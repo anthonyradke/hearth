@@ -8,7 +8,7 @@ import type { Game } from '@/lib/api'
 import { useGames, usePull } from '@/lib/data'
 import { span } from '@/lib/format'
 import { gameLabel, healthColor } from '@/lib/status'
-import { radius, space, useTheme } from '@/theme'
+import { page, radius, space, useTheme } from '@/theme'
 
 export default function Games() {
   const q = useGames()
@@ -16,7 +16,7 @@ export default function Games() {
   const { c } = useTheme()
   return (
     <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: c.bg }}
-      contentContainerStyle={{ padding: space.l, paddingBottom: 120, gap: space.m }} refreshControl={<RefreshControl {...pull} />}>
+      contentContainerStyle={[page, { gap: space.m }]} refreshControl={<RefreshControl {...pull} />}>
       <StaleBanner q={q} />
       {q.data ? q.data.games.map((g) => <GameCard key={g.id} g={g} />) : <StateView q={q} shape="list" />}
     </ScrollView>

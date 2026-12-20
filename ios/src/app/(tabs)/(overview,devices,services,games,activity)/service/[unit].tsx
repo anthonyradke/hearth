@@ -11,7 +11,7 @@ import type { ServiceDetail } from '@/lib/api'
 import { usePull, useService } from '@/lib/data'
 import { ago, bytes, pct, span, when } from '@/lib/format'
 import { healthColor, healthLabel } from '@/lib/status'
-import { mono, space, useTheme } from '@/theme'
+import { mono, page, space, useTheme } from '@/theme'
 
 const EVENT_WORDS: Record<string, string> = {
   ok: 'Started', restarted: 'Restarted', stopped: 'Stopped', down: 'Stopped unexpectedly', failed: 'Failed',
@@ -27,7 +27,7 @@ export default function ServiceScreen() {
     <>
       <Stack.Screen options={{ title: q.data?.name ?? '' }} />
       <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: c.bg }}
-        contentContainerStyle={{ padding: space.l, paddingBottom: 120 }} refreshControl={<RefreshControl {...pull} />}>
+        contentContainerStyle={page} refreshControl={<RefreshControl {...pull} />}>
         <StaleBanner q={q} />
         {q.data ? <Body s={q.data} /> : <StateView q={q} shape="detail" />}
       </ScrollView>

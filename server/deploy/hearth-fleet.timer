@@ -1,0 +1,11 @@
+[Unit]
+Description=Hearth: check every machine's versions hourly
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=1h
+RandomizedDelaySec=2min
+Unit=hearth-fleet@all.versions.service
+
+[Install]
+WantedBy=timers.target

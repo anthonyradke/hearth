@@ -6,10 +6,10 @@ import { Segmented } from '@/components/native/Segmented'
 import { Group, Row } from '@/components/Row'
 import { StaleBanner, StateView } from '@/components/StateView'
 import { Txt } from '@/components/Txt'
-import type { Backups as B, Job } from '@/lib/api'
+import type { Backups as B, BackupJob } from '@/lib/api'
 import { useBackups, usePull } from '@/lib/data'
 import { ago, bytes, count, span, when } from '@/lib/format'
-import { mono, space, useTheme } from '@/theme'
+import { mono, page, space, useTheme } from '@/theme'
 
 export default function Backups() {
   // host: open on another machine's backups (?host=h5, from one of its issues).
@@ -23,7 +23,7 @@ export default function Backups() {
   const b = current?.backups ?? q.data
   return (
     <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: c.bg }}
-      contentContainerStyle={{ padding: space.l, paddingBottom: 120, gap: space.m }} refreshControl={<RefreshControl {...pull} />}>
+      contentContainerStyle={[page, { gap: space.m }]} refreshControl={<RefreshControl {...pull} />}>
       <StaleBanner q={q} />
       {hosts.length > 1 && (
         <Segmented options={hosts.map((h) => [h.id, h.name] as [string, string])} value={current?.id ?? hosts[0].id}
@@ -40,7 +40,7 @@ export default function Backups() {
 }
 
 const RESULT: Record<string, string> = { ok: 'Passed', partial: 'Partly done', failed: 'Failed', running: 'Running now' }
-const took = (j?: Job | null) => (j?.started && j.finished ? span(j.finished - j.started) : null)
+const took = (j?: BackupJob | null) => (j?.started && j.finished ? span(j.finished - j.started) : null)
 
 function Body({ b }: { b: B }) {
   const { c } = useTheme()
@@ -108,8 +108,8 @@ function Body({ b }: { b: B }) {
 /** The second copy cellar keeps on the other machine's disk: same jobs, restores in minutes instead of days. */
 function LocalCopy({ l, drift }: { l: NonNullable<B['local']>; drift?: B['drift'] }) {
   const { c } = useTheme()
-  const dot = (j?: Job | null) => <Dot color={j?.result === 'failed' ? c.neg : j?.result === 'partial' ? c.warn : j ? c.pos : c.label3} />
-  const line = (j?: Job | null) => (j ? RESULT[j.result] ?? j.result : 'Not run yet')
+  const dot = (j?: BackupJob | null) => <Dot color={j?.result === 'failed' ? c.neg : j?.result === 'partial' ? c.warn : j ? c.pos : c.label3} />
+  const line = (j?: BackupJob | null) => (j ? RESULT[j.result] ?? j.result : 'Not run yet')
   return (
     <Group header="Local copy" footer="A second copy on another machine’s disk, written with every backup. The offsite copy is the one that survives the house; this one restores in minutes. The server can add to it but can’t delete it.">
       <Row label="Last copy" leading={dot(l.backup)} value={l.backup?.result === 'failed' ? 'Failed' : l.last_success ? ago(l.last_success) : 'Never'}

@@ -1,0 +1,49 @@
+# Machines on the Devices page. Installed as /etc/hearth/fleet.toml (root:root 644: no secrets go in here). Optional:
+# without it, Hearth has no Devices page data. Changing it needs `sudo ./install.sh`, which tells polkit exactly which
+# actions Hearth may start.
+#
+# The commands run as this user, with that user's SSH keys. Hearth itself can't see or change them.
+user = "you"
+
+[[machine]]
+id = "box"                  # lowercase letters, digits and dashes
+name = "box"
+kind = "server"             # server | laptop | desktop: the icon
+peer = "box"                # its name in Tailscale
+host = "box"                # its id in Hearth, if Hearth also watches it (links to its numbers)
+ssh = ""                    # "" = this machine, "name" = over ssh; leave out if it can't be reached
+path = "$HOME/.local/bin"   # added to PATH for its commands
+busy = "python3 -"          # how to run Python there; counts running T3 threads before a guarded update
+
+[[machine.tool]]
+id = "t3"
+name = "T3 Code"
+npm = "t3"                  # newest version: this package's "latest" tag (channel = "…" for another)
+t3_url = "http://127.0.0.1:3773"   # read the version from the running server…
+update = "t3 update --yes"
+guard = true                # ask first when threads are running
+
+[[machine.tool]]
+id = "codex"
+name = "Codex"
+npm = "@openai/codex"
+version = "codex --version"        # …or from a command
+update = "codex update"
+
+[[machine]]
+id = "desktop"
+name = "desktop"
+kind = "desktop"
+peer = "desktop"
+state = "desktop-state"     # optional, runs here: prints JSON with "mode" (away | using | gaming)
+
+[machine.actions.wake]      # named actions run here
+label = "Wake"
+run = "desktop-wake"
+when = "offline"            # only offered while it's offline (or "online")
+
+[machine.actions.sleep]
+label = "Sleep"
+run = "desktop-sleep"
+when = "online"
+confirm = "Anything running on it pauses until it wakes."

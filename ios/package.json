@@ -45,7 +45,8 @@
   },
   "scripts": {
     "start": "expo start --port 8083",
-    "web": "expo start --web --port 8083",
+    "web": "EXPO_PUBLIC_HEARTH_PREVIEW=1 expo start --web --port 8083",
+    "build:web": "expo export -p web --output-dir dist --clear",
     "preview": "node scripts/preview.mjs",
     "typecheck": "tsc --noEmit"
   },
