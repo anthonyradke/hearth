@@ -43,8 +43,9 @@ something is wrong**. Changes to anything below get written here first.
 - Wake shows only when a machine is off, Sleep only when it's on. Sleep always asks. A T3 update asks only when threads would
   be interrupted, and says how many.
 - A refusal is shown in the row it belongs to, in the words the machine gave.
-- Each tool row leads with its maker's mark (T3, Claude, Codex, Antigravity) in the label color, grey when the machine is
-  off or the tool isn't installed. Marks are never in brand colors: color still only means something is wrong.
+- Each tool row leads with its maker's mark (T3, Claude, Codex, Antigravity) in its own colors, as T3 Code shows them: the
+  one exception to "color means something is wrong", because a logo is recognized by its color and never reads as a
+  status. T3 and Codex follow the label color; every mark fades when the machine is off or the tool isn't installed.
 
 ## Services (changed 2026-12-20)
 - The same question first: *All running*, or *2 need a look*, and how many services there are on which machines.

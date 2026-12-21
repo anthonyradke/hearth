@@ -184,7 +184,7 @@ function ToolRow({ m, t }: { m: Device; t: Tool }) {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, minHeight: 54, paddingHorizontal: space.l, paddingVertical: space.s }}>
       <View style={{ width: 24, alignItems: 'center' }}>
-        <ProviderMark icon={t.icon} size={22} color={m.online && !t.missing ? c.label : c.label3} bg={c.panel} />
+        <ProviderMark icon={t.icon} size={22} color={m.online && !t.missing ? c.label : c.label3} bg={c.panel} dim={!m.online || t.missing} />
       </View>
       <View style={{ flex: 1, gap: 1 }}>
         <Txt variant="row">{t.name}</Txt>
