@@ -43,6 +43,16 @@ something is wrong**. Changes to anything below get written here first.
 - Wake shows only when a machine is off, Sleep only when it's on. Sleep always asks. A T3 update asks only when threads would
   be interrupted, and says how many.
 - A refusal is shown in the row it belongs to, in the words the machine gave.
+- Each tool row leads with its maker's mark (T3, Claude, Codex, Antigravity) in the label color, grey when the machine is
+  off or the tool isn't installed. Marks are never in brand colors: color still only means something is wrong.
+
+## Services (changed 2026-12-20)
+- The same question first: *All running*, or *2 need a look*, and how many services there are on which machines.
+- Anything that should be up and isn't comes first, in a *Needs a look* list, whatever group it's in.
+- Then one section per machine (All, or one machine, picked with a segmented control), and each group is one line until
+  you open it: its name and what's in it ("21 running · 2 stopped"). A group with trouble in it starts open. Wide, the
+  groups sit in two columns that grow on their own.
+- A search field above finds a service by name, unit, description or group across every machine.
 
 ## In the browser (added 2026-12-19)
 - The same screens and parts. From 900 px the tab bar is a sidebar and Devices has two columns; below that it's a bar along

@@ -30,6 +30,14 @@ npm = "@openai/codex"
 version = "codex --version"        # …or from a command
 update = "codex update"
 
+[[machine.tool]]
+id = "agy"
+name = "Antigravity"
+icon = "antigravity"        # the logo; without it, the id up to its first dash (t3, claude, codex, antigravity)
+latest_url = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json"
+version = "agy --version"   # newest version from a JSON file with "version" instead of npm, as T3 does
+update = "agy update"
+
 [[machine]]
 id = "desktop"
 name = "desktop"

@@ -3,6 +3,7 @@ import { ActivityIndicator, RefreshControl, ScrollView, useWindowDimensions, Vie
 import { Dot } from '@/components/Dot'
 import { Icon } from '@/components/Icon'
 import { Hairline } from '@/components/Panel'
+import { ProviderMark } from '@/components/ProviderMark'
 import { StaleBanner, StateView } from '@/components/StateView'
 import { Button, Tap } from '@/components/Tap'
 import { Txt } from '@/components/Txt'
@@ -134,7 +135,7 @@ function DeviceCard({ m }: { m: Device }) {
       {recent && recent.state !== 'ok' && (
         <Txt variant="foot" tone="neg" style={{ paddingHorizontal: space.l, paddingBottom: space.s }}>{recent.message}</Txt>
       )}
-      {m.tools.map((t) => <View key={t.id}><Hairline inset={space.l} /><ToolRow m={m} t={t} /></View>)}
+      {m.tools.map((t) => <View key={t.id}><Hairline inset={space.l + 24 + space.m} /><ToolRow m={m} t={t} /></View>)}
     </View>
   )
 }
@@ -178,10 +179,13 @@ function ToolRow({ m, t }: { m: Device; t: Tool }) {
     try { await start(m.id, `update-${t.id}`, stops) } catch (e) { fail(e) }
     setSent(false)
   }
-  const line = !t.current ? (m.online ? 'Version unknown' : 'Not seen yet')
+  const line = !t.current ? (t.missing ? 'Not installed' : m.online ? 'Version unknown' : 'Not seen yet')
     : busy ? `${t.current}, updating` : t.behind ? `${t.current}, ${t.latest} is out` : t.current
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, minHeight: 54, paddingHorizontal: space.l, paddingVertical: space.s }}>
+      <View style={{ width: 24, alignItems: 'center' }}>
+        <ProviderMark icon={t.icon} size={22} color={m.online && !t.missing ? c.label : c.label3} bg={c.panel} />
+      </View>
       <View style={{ flex: 1, gap: 1 }}>
         <Txt variant="row">{t.name}</Txt>
         <Txt variant="foot" tone="label2" num>{line}</Txt>

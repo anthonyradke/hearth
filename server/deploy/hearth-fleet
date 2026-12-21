@@ -145,7 +145,7 @@ def current(m: dict, t: dict) -> tuple[str | None, str]:
         v = endpoint({**m, **t})
         return v, "" if v else "not answering"
     code, out = on(m, t["version"], 30)
-    found = VERSION.search(out)
+    found = VERSION.search(out) if code == 0 else None  # not ssh's "connect to host 100.81.234.40" when it's off
     return (found[0], "") if found else (None, out.splitlines()[-1][:200] if out else f"exit {code}")
 
 
@@ -159,19 +159,37 @@ def newer(latest: str | None, have: str | None) -> bool:
     return bool(latest and have and key(latest) > key(have))
 
 
+def tag(t: dict) -> str | None:
+    """Where a tool's newest version is looked up: a JSON file with "version" (latest_url), or an npm package's tag."""
+    if t.get("latest_url"):
+        return t["latest_url"]
+    return f"{t['npm']}@{t.get('channel', 'latest')}" if t.get("npm") else None
+
+
 def latest(cfg: dict) -> dict[str, str]:
-    """Newest published version of every package: the same list T3 checks."""
-    names = {(t["npm"], t.get("channel", "latest")) for m in cfg["machine"] for t in m.get("tool", []) if t.get("npm")}
+    """Newest published version of every tool: the same places T3 checks."""
+    tools = [t for m in cfg["machine"] for t in m.get("tool", [])]
+    names = {(t["npm"], t.get("channel", "latest")) for t in tools if t.get("npm") and not t.get("latest_url")}
+    urls = {t["latest_url"] for t in tools if t.get("latest_url")}
 
     def one(n):
         code, out = run(["curl", "-sf", "-m", "15", f"{NPM}/-/package/{n[0].replace('/', '%2f')}/dist-tags"], 18)
         try:
             return f"{n[0]}@{n[1]}", json.loads(out).get(n[1])
-        except ValueError:
+        except (ValueError, AttributeError):
             return f"{n[0]}@{n[1]}", None
 
+    def manifest(url):
+        code, out = run(["curl", "-sf", "-m", "15", url], 18)
+        try:
+            v = json.loads(out).get("version")
+            return url, v if isinstance(v, str) else None
+        except (ValueError, AttributeError):
+            return url, None
+
     with ThreadPoolExecutor(8) as ex:
-        return {k: v for k, v in ex.map(one, sorted(names)) if v}
+        found = [*ex.map(one, sorted(names)), *ex.map(manifest, sorted(urls))]
+    return {k: v for k, v in found if v}
 
 
 # ---------- jobs ----------
@@ -261,7 +279,7 @@ def update_tool(cfg: dict, m: dict, t: dict, path: str, job: dict, force: bool) 
             return finish(path, job, "busy", f"{n} {'thread is' if n == 1 else 'threads are'} running on {m['name']}. Nothing was changed.")
     before, _ = current(m, t)
     tags = latest(cfg)
-    want = tags.get(f"{t['npm']}@{t.get('channel', 'latest')}") if t.get("npm") else None
+    want = tags.get(tag(t) or "")
     code, out = on(m, t["update"], t.get("timeout", 600))
     # Read the version back: an updater that says "done" isn't proof. A restarting server needs a moment.
     after, err, end = None, "", time.time() + (t.get("settle", 120) if code == 0 else 15)

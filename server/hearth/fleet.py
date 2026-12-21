@@ -5,7 +5,7 @@ Hearth never runs any of it. /etc/hearth/fleet.toml lists the machines; deploy/h
 in hearth-fleet@<machine>.<action>.service and leaves JSON in status_dir. This module reads that JSON and asks systemd
 to start one of those units, which polkit allows for the exact instances in the config and nothing else."""
 from __future__ import annotations
-import json, logging, os, time, tomllib
+import json, logging, os, re, time, tomllib
 from typing import Annotated
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from .actions import OpError, _run, systemctl
@@ -65,6 +65,16 @@ def behind(latest: str | None, have: str | None) -> bool:
     return bool(latest and have and version_key(latest) > version_key(have))
 
 
+def tag(t: dict) -> str | None:
+    """Where a tool's newest version is looked up: a JSON file with "version" (latest_url), or an npm package's tag."""
+    if t.get("latest_url"):
+        return t["latest_url"]
+    return f"{t['npm']}@{t.get('channel', 'latest')}" if t.get("npm") else None
+
+
+MISSING = re.compile(r"not found|not recognized|no such file", re.I)
+
+
 def view(fleet: Fleet, peers: dict[str, dict], now: float | None = None) -> dict:
     now = now or time.time()
     status = fleet.read("status.json")
@@ -77,8 +87,10 @@ def view(fleet: Fleet, peers: dict[str, dict], now: float | None = None) -> dict
         tools = []
         for t in m.get("tool", []):
             have = (s.get("tools") or {}).get(t["id"]) or {}
-            new = tags.get(f"{t.get('npm')}@{t.get('channel', 'latest')}")
-            tools.append({"id": t["id"], "name": t["name"], "current": have.get("current"), "checked": have.get("checked"),
+            new = tags.get(tag(t) or "")
+            missing = not have.get("current") and bool(MISSING.search(have.get("error") or ""))
+            tools.append({"id": t["id"], "name": t["name"], "icon": t.get("icon") or t["id"].split("-")[0],
+                          "current": have.get("current"), "checked": have.get("checked"), "missing": missing,
                           "latest": new, "behind": behind(new, have.get("current")), "can_update": bool(t.get("update")),
                           "guard": bool(t.get("guard")), "note": t.get("note"),
                           "job": fleet.job(m["id"], f"update-{t['id']}", now)})

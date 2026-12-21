@@ -141,7 +141,8 @@ export interface Audit { id: number; ts: number; who: string; action: string; ta
 /** One run of an action or update. "busy" = refused because threads are running there. */
 export interface Job { state: 'running' | 'ok' | 'failed' | 'busy'; message: string; started: number; finished: number | null }
 export interface Tool {
-  id: string; name: string; current: string | null; latest: string | null; checked: number | null
+  /** icon: which logo (t3, claude, codex, antigravity). missing: the machine says it isn't installed. */
+  id: string; name: string; icon: string; missing?: boolean; current: string | null; latest: string | null; checked: number | null
   behind: boolean; can_update: boolean; guard: boolean; note: string | null; job: Job | null
 }
 export interface DeviceAction { id: string; label: string; confirm: string | null; when: 'online' | 'offline' | null; job: Job | null }
