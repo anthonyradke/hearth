@@ -106,7 +106,7 @@ const KIND = {
 /** One line, most useful thing first: off, gaming, in use, threads running, load. */
 function stateLine(m: Device, h?: HostSummary): string {
   if (!m.online) return m.last_seen ? `Offline, last seen ${ago(m.last_seen)}` : 'Offline'
-  const parts = [({ gaming: 'Gaming, agents paused', using: 'In use, agents slowed down', away: 'On, free for agents' } as Record<string, string>)[m.mode ?? ''] ?? 'On']
+  const parts = [({ gaming: 'Busy, agents paused', using: 'In use, agents slowed down', away: 'On, free for agents' } as Record<string, string>)[m.mode ?? ''] ?? 'On']
   if (m.busy) parts.push(`${threads(m.busy)} running`)
   if (h?.cpu) parts.push(`CPU ${pct(h.cpu.percent)}`, `memory ${pct(h.memory?.percent)}`)
   return parts.join(' · ')

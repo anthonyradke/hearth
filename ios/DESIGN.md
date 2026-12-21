@@ -37,7 +37,7 @@ something is wrong**. Changes to anything below get written here first.
 - One question first, like Overview: *Up to date*, or *3 updates*, with Check now beside it. Update all appears only when
   more than one thing can be updated from here.
 - One panel per machine, in the config's order, never sorted by state: a machine stays where you expect it. The line under
-  its name says the most useful thing first: offline and since when, gaming, in use, threads running, load.
+  its name says the most useful thing first: offline and since when, busy (its owner's apps working it hard: agents paused), in use, threads running, load.
 - A tool row is the name, then the version in plain words ("2.1.350, 2.1.353 is out"). Its right side is one of three: an ink
   Update pill, a quiet check, or where to update it instead. The pill turns into a spinner in place, so nothing moves.
 - Wake shows only when a machine is off, Sleep only when it's on. Sleep always asks. A T3 update asks only when threads would
